@@ -1039,13 +1039,13 @@ export default function POS({ slug }: POSProps) {
 
   useEffect(() => {
     setTables((prev) => {
-      if (prev.length === TABLE_COUNT) return prev;
-      if (prev.length < TABLE_COUNT)
-        return [
-          ...prev,
-          ...Array.from({ length: TABLE_COUNT - prev.length }, emptyTable),
-        ];
-      return prev.slice(0, TABLE_COUNT);
+      // Restaurant metadata can load late or temporarily report a smaller count.
+      // Never truncate local table state here: it may contain active orders.
+      if (prev.length >= TABLE_COUNT) return prev;
+      return [
+        ...prev,
+        ...Array.from({ length: TABLE_COUNT - prev.length }, emptyTable),
+      ];
     });
   }, [TABLE_COUNT]);
 
