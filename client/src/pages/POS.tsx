@@ -81,6 +81,14 @@ interface PersonTab {
   startedAt: Date | null;
 }
 
+interface OrderChangeEntry {
+  orderKey: string;
+  itemName: string;
+  quantity: number;
+  action: "added" | "removed";
+  changedAt: number;
+}
+
 interface Restaurant {
   id: number;
   name: string;
@@ -202,6 +210,8 @@ const posTranslations = {
     allSections: "All Sections",
     totalOpen: "TOTAL OPEN",
     orderDot: "Order",
+    orderChanges: "Order changes",
+    noItemChanges: "No item changes yet",
     persons: "PERSONS",
     newBtn: "New",
     noActivePersons: "No active persons",
@@ -289,6 +299,8 @@ const posTranslations = {
     allSections: "Të gjitha",
     totalOpen: "TOTAL I HAPUR",
     orderDot: "Porosi",
+    orderChanges: "Ndryshimet e porosisë",
+    noItemChanges: "Nuk ka ndryshime të artikujve",
     persons: "PERSONAT",
     newBtn: "Krijo",
     noActivePersons: "Nuk ka persona aktiv",
@@ -375,6 +387,8 @@ const posTranslations = {
     allSections: "Сите",
     totalOpen: "ВКУПНО ОТВОРЕНО",
     orderDot: "Нарачка",
+    orderChanges: "Промени во нарачката",
+    noItemChanges: "Сè уште нема промени во артиклите",
     persons: "ЛИЦА",
     newBtn: "Ново",
     noActivePersons: "Нема активни лица",
@@ -1515,6 +1529,14 @@ export default function POS({ slug }: POSProps) {
       };
 
   const [active, setActive] = useState<ActiveSlot>(null);
+  const ORDER_CHANGES_KEY = `pos-${slug}-order-changes-v1`;
+  const [orderChanges, setOrderChanges] = useState<OrderChangeEntry[]>(() => {
+    try {
+      const saved = localStorage.getItem(ORDER_CHANGES_KEY);
+      if (saved) return JSON.parse(saved) as OrderChangeEntry[];
+    } catch {}
+    return [];
+  });
   const [activeCategory, setActiveCategory] = useState<string>("All");
   const [menuSearch, setMenuSearch] = useState("");
   const [screen, setScreen] = useState<Screen>("tables");
@@ -1659,6 +1681,23 @@ export default function POS({ slug }: POSProps) {
     return section?.tables || [];
   }, [selectedSection, sections, tables]);
 
+  const recordOrderChange = (itemName: string, delta: number) => {
+    if (!active || delta === 0) return;
+    const orderKey = `${active.kind}:${active.idx}`;
+    setOrderChanges((prev) =>
+      [
+        {
+          orderKey,
+          itemName,
+          quantity: Math.abs(delta),
+          action: delta > 0 ? ("added" as const) : ("removed" as const),
+          changedAt: Date.now(),
+        },
+        ...prev,
+      ].slice(0, 1000),
+    );
+  };
+
   const addItem = (item: MenuItem) => {
     if (!active) return;
     const add = (order: TableOrder | PersonTab): TableOrder | PersonTab => {
@@ -1718,10 +1757,13 @@ export default function POS({ slug }: POSProps) {
         return next;
       });
     }
+    recordOrderChange(localName(item, lang), 1);
   };
 
   const updateQty = (itemId: number, delta: number) => {
     if (!active) return;
+    const changedItem = currentOrder?.items.find((item) => item.id === itemId);
+    if (!changedItem) return;
     const upd = (order: TableOrder | PersonTab): TableOrder | PersonTab => {
       const items = order.items
         .map((i) => (i.id === itemId ? { ...i, qty: i.qty + delta } : i))
@@ -1745,6 +1787,7 @@ export default function POS({ slug }: POSProps) {
         return next;
       });
     }
+    recordOrderChange(localName(changedItem, lang), delta);
   };
 
   const applyDiscount = (itemId: number, discount: number | undefined) => {
@@ -2140,6 +2183,11 @@ export default function POS({ slug }: POSProps) {
       localStorage.setItem(TABLES_KEY, JSON.stringify(tables));
     } catch {}
   }, [tables, TABLES_KEY]);
+  useEffect(() => {
+    try {
+      localStorage.setItem(ORDER_CHANGES_KEY, JSON.stringify(orderChanges));
+    } catch {}
+  }, [orderChanges, ORDER_CHANGES_KEY]);
   useEffect(() => {
     try {
       localStorage.setItem(PERSONS_KEY, JSON.stringify(personTabs));
@@ -2558,6 +2606,11 @@ export default function POS({ slug }: POSProps) {
       : active.kind === "table"
         ? `T${active.idx + 1}`
         : (personTabs[active.idx]?.name ?? "—");
+  const activeOrderChanges = active
+    ? orderChanges
+        .filter((change) => change.orderKey === `${active.kind}:${active.idx}`)
+        .sort((a, b) => b.changedAt - a.changedAt)
+    : [];
 
   const allTotal =
     tables.reduce((s, t) => s + orderTotal(t), 0) +
@@ -2838,7 +2891,7 @@ export default function POS({ slug }: POSProps) {
         </AnimatePresence>
       </div>
 
-      {/* ══════════════════════════════════════════════════════════════════════
+      {/* ════════════════════════════════════��═════════════════════════════════
           SCREEN: TABLES
         � ��════════════════════════════════════════════════════════════════════ */}
       <AnimatePresence mode="wait">
@@ -3653,6 +3706,50 @@ export default function POS({ slug }: POSProps) {
                     })()
                   )}
                 </div>
+                {active && (
+                  <section
+                    aria-label="Order changes"
+                    className={`mt-4 rounded-xl border ${t.border} ${t.surface} p-3`}
+                  >
+                    <div className="flex items-center justify-between mb-2">
+                      <h3 className={`text-sm font-semibold ${t.textSoft}`}>
+                        {tr.orderChanges}
+                      </h3>
+                      <span className={`text-xs ${t.textDim}`}>
+                        {activeOrderChanges.length}
+                      </span>
+                    </div>
+                    {activeOrderChanges.length === 0 ? (
+                      <p className={`text-xs ${t.textMuted}`}>
+                        {tr.noItemChanges}
+                      </p>
+                    ) : (
+                      <ol className="flex max-h-52 flex-col gap-2 overflow-y-auto">
+                        {activeOrderChanges.map((change, index) => (
+                          <li
+                            key={`${change.changedAt}-${index}`}
+                            className="flex items-center justify-between gap-3"
+                          >
+                            <span
+                              className={`min-w-0 truncate text-sm font-medium ${change.action === "added" ? "text-emerald-400" : "text-red-400"}`}
+                            >
+                              {change.action === "added" ? "+" : "−"} {change.quantity} × {change.itemName}
+                            </span>
+                            <time
+                              className={`shrink-0 text-xs ${t.textDim}`}
+                              dateTime={new Date(change.changedAt).toISOString()}
+                            >
+                              {new Date(change.changedAt).toLocaleTimeString([], {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}
+                            </time>
+                          </li>
+                        ))}
+                      </ol>
+                    )}
+                  </section>
+                )}
                 {(currentOrder as TableOrder).customerNote && (
                   <div
                     className={`flex-shrink-0 mx-4 mb-3 flex items-start gap-2 bg-amber-500/10 border border-amber-500/30 rounded-xl px-3 py-2`}
