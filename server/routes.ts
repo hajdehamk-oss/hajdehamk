@@ -254,7 +254,7 @@ export async function registerRoutes(
       const item = await storage.getMenuItem(id);
       if (!item?.imageUrl || !item.imageUrl.startsWith("data:"))
         return res.status(404).end();
-      const match = item.imageUrl.match(/^data:([^;]+);base64,(.+)$/s);
+      const match = item.imageUrl.match(/^data:([^;]+);base64,([\s\S]+)$/);
       if (!match) return res.status(404).end();
       const buf = Buffer.from(match[2], "base64");
       res.set({

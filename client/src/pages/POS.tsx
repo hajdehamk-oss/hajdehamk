@@ -1023,15 +1023,7 @@ export default function POS({ slug }: POSProps) {
   }, [tables]);
 
   // ─── Live sync: stable per-tab device identity ────────────────────────────
-  const deviceId = useRef<string>(() => {
-    let id = sessionStorage.getItem("pos-device-id");
-    if (!id) {
-      id = Math.random().toString(36).slice(2);
-      sessionStorage.setItem("pos-device-id", id);
-    }
-    return id;
-  }).current as unknown as string;
-  // Resolved lazily so sessionStorage is only read once on mount
+  // Resolve a stable identity once on mount, in the browser.
   const deviceIdRef = useRef<string>("");
   useEffect(() => {
     let id = sessionStorage.getItem("pos-device-id");

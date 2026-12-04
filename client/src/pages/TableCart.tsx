@@ -2629,7 +2629,7 @@ export default function TableCart({ restaurantSlug, tableNumber }: Props) {
         open={waiterSheetOpen}
         onClose={() => setWaiterSheetOpen(false)}
         phoneNumber={restaurant.phoneNumber}
-        tableNumber={displayTable}
+        tableNumber={tableNumber}
         lang={lang}
         receiptItems={fullCart}
         restaurantName={restaurant.name}
@@ -2654,7 +2654,7 @@ export default function TableCart({ restaurantSlug, tableNumber }: Props) {
         restaurantName={restaurant.name}
         menuItems={menuItems}
         cart={cart}
-        tableNumber={displayTable}
+        tableNumber={tableNumber}
         onAddItem={addItem}
         lang={lang}
       />
@@ -3058,7 +3058,7 @@ export default function TableCart({ restaurantSlug, tableNumber }: Props) {
                   ) : (
                     <>
                       <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest px-1 pb-1 font-mono">
-                        {tr.yourOrder(displayTable)}
+                        {tr.yourOrder(tableNumber)}
                       </p>
                       {(() => {
                         const uniqueIds = Array.from(
