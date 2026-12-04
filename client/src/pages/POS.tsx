@@ -711,11 +711,10 @@ ${openedStr && durationStr ? `<div class="duration-row"><span>${rl2.opened} ${op
 <div class="footer"><div class="thanks">${rl2.thanks}</div><div class="sub-footer">${rl2.receiptTagline}</div></div>
 </body></html>`);
   win.document.close();
+  win.onafterprint = () => win.close();
   win.focus();
   setTimeout(() => {
-    win.print();
-    win.onafterprint = () => win.close();
-    setTimeout(() => win.close(), 4000);
+    if (!win.closed) win.print();
   }, 400);
 }
 
@@ -981,7 +980,7 @@ export default function POS({ slug }: POSProps) {
   const SECTIONS_KEY = `pos-${slug}-sections-v1`;
 
   const { data: restaurant, isLoading } = useQuery({
-    queryKey: ["pos-restaurant"],
+    queryKey: ["pos-restaurant", RESTAURANT_SLUG],
     queryFn: async () => {
       const res = await fetch(`/api/restaurants?slug=${RESTAURANT_SLUG}`);
       if (!res.ok) throw new Error("Restaurant not found");
