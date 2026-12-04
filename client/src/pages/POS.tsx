@@ -73,20 +73,22 @@ interface TableOrder {
   waiterId?: number;
   waiterName?: string;
   customerNote?: string | null;
+  changes?: OrderChangeEntry[];
 }
 
 interface PersonTab {
   name: string;
   items: OrderItem[];
   startedAt: Date | null;
+  changes?: OrderChangeEntry[];
 }
 
 interface OrderChangeEntry {
-  orderKey: string;
   itemName: string;
   quantity: number;
   action: "added" | "removed";
   changedAt: number;
+  waiterName?: string;
 }
 
 interface Restaurant {
@@ -1523,14 +1525,6 @@ export default function POS({ slug }: POSProps) {
       };
 
   const [active, setActive] = useState<ActiveSlot>(null);
-  const ORDER_CHANGES_KEY = `pos-${slug}-order-changes-v1`;
-  const [orderChanges, setOrderChanges] = useState<OrderChangeEntry[]>(() => {
-    try {
-      const saved = localStorage.getItem(ORDER_CHANGES_KEY);
-      if (saved) return JSON.parse(saved) as OrderChangeEntry[];
-    } catch {}
-    return [];
-  });
   const [activeCategory, setActiveCategory] = useState<string>("All");
   const [menuSearch, setMenuSearch] = useState("");
   const [screen, setScreen] = useState<Screen>("tables");
@@ -1677,19 +1671,44 @@ export default function POS({ slug }: POSProps) {
 
   const recordOrderChange = (itemName: string, delta: number) => {
     if (!active || delta === 0) return;
-    const orderKey = `${active.kind}:${active.idx}`;
-    setOrderChanges((prev) =>
-      [
-        {
-          orderKey,
-          itemName,
-          quantity: Math.abs(delta),
-          action: delta > 0 ? ("added" as const) : ("removed" as const),
-          changedAt: Date.now(),
-        },
-        ...prev,
-      ].slice(0, 1000),
-    );
+
+    const waiterName =
+      active.kind === "table"
+        ? tablesRef.current[active.idx]?.waiterName ||
+          (pendingWaiter?.tableIdx === active.idx ? pendingWaiter.name : undefined)
+        : undefined;
+    const change: OrderChangeEntry = {
+      itemName,
+      quantity: Math.abs(delta),
+      action: delta > 0 ? "added" : "removed",
+      changedAt: Date.now(),
+      waiterName,
+    };
+
+    if (active.kind === "table") {
+      setTables((prev) => {
+        const table = prev[active.idx];
+        if (!table) return prev;
+        const next = [...prev];
+        next[active.idx] = {
+          ...table,
+          changes: [...(table.changes ?? []), change].slice(-100),
+        };
+        return next;
+      });
+      return;
+    }
+
+    setPersonTabs((prev) => {
+      const person = prev[active.idx];
+      if (!person) return prev;
+      const next = [...prev];
+      next[active.idx] = {
+        ...person,
+        changes: [...(person.changes ?? []), change].slice(-100),
+      };
+      return next;
+    });
   };
 
   const addItem = (item: MenuItem) => {
@@ -2179,11 +2198,6 @@ export default function POS({ slug }: POSProps) {
   }, [tables, TABLES_KEY]);
   useEffect(() => {
     try {
-      localStorage.setItem(ORDER_CHANGES_KEY, JSON.stringify(orderChanges));
-    } catch {}
-  }, [orderChanges, ORDER_CHANGES_KEY]);
-  useEffect(() => {
-    try {
       localStorage.setItem(PERSONS_KEY, JSON.stringify(personTabs));
     } catch {}
   }, [personTabs, PERSONS_KEY]);
@@ -2228,17 +2242,20 @@ export default function POS({ slug }: POSProps) {
             const serverState = JSON.parse(stateJson);
             const hasServerItems =
               serverState.items && serverState.items.length > 0;
+            const hasServerChanges =
+              Array.isArray(serverState.changes) &&
+              serverState.changes.length > 0;
 
             if (isInitial) {
-              // On initial load: server wins only if it has items
-              if (hasServerItems) {
+              // On initial load, also restore an empty order with recorded removals.
+              if (hasServerItems || hasServerChanges) {
                 next[idx] = serverState;
                 changed = true;
               }
             } else {
-              // On polling: ONLY apply if server has items AND local has no pending changes
-              // "pending changes" = local state differs from what was last synced to server
-              if (!hasServerItems) return; // never wipe a table via polling
+              // Apply shared activity only when local state has no unsynced changes.
+              // Empty orders with recorded removals are valid shared states.
+              if (!hasServerItems && !hasServerChanges) return;
               const localStr = JSON.stringify(next[idx]);
               const lastSyncedStr = lastSyncedRef.current[idx];
               const hasPendingLocal = localStr !== lastSyncedStr;
@@ -2299,8 +2316,12 @@ export default function POS({ slug }: POSProps) {
       const slug = RESTAURANT_SLUG;
       const devId = deviceIdRef.current;
       tables.forEach((table, idx) => {
-        // Never sync empty tables — only tables with actual items are broadcast
-        if (!table.items || table.items.length === 0) return;
+        // Keep change history synced even when the last item was removed.
+        if (
+          (!table.items || table.items.length === 0) &&
+          (!table.changes || table.changes.length === 0)
+        )
+          return;
         const serialized = JSON.stringify(table);
         if (lastSyncedRef.current[idx] === serialized) return; // no change
         lastSyncedRef.current[idx] = serialized;
@@ -2356,6 +2377,7 @@ export default function POS({ slug }: POSProps) {
             waiterId: next[tableIdx].waiterId,
             waiterName: next[tableIdx].waiterName,
             customerNote: data.customerNote || null,
+            changes: next[tableIdx].changes,
           };
           return next;
         });
@@ -2600,12 +2622,9 @@ export default function POS({ slug }: POSProps) {
       : active.kind === "table"
         ? `T${active.idx + 1}`
         : (personTabs[active.idx]?.name ?? "—");
-  const activeOrderChanges = active
-    ? orderChanges
-        .filter((change) => change.orderKey === `${active.kind}:${active.idx}`)
-        .sort((a, b) => b.changedAt - a.changedAt)
-        .slice(0, 5)
-    : [];
+  const activeOrderChanges = [...(currentOrder?.changes ?? [])]
+    .sort((a, b) => b.changedAt - a.changedAt)
+    .slice(0, 5);
 
   const allTotal =
     tables.reduce((s, t) => s + orderTotal(t), 0) +
@@ -3510,6 +3529,7 @@ export default function POS({ slug }: POSProps) {
                                 className={`min-w-0 truncate text-sm font-medium ${change.action === "added" ? "text-emerald-400" : "text-red-400"}`}
                               >
                                 {change.action === "added" ? "+" : "−"} {change.quantity} × {change.itemName}
+                                {change.waiterName ? ` · ${change.waiterName}` : ""}
                               </span>
                               <time
                                 className={`shrink-0 text-xs ${t.textDim}`}
