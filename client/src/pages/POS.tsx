@@ -211,6 +211,7 @@ const posTranslations = {
     totalOpen: "TOTAL OPEN",
     orderDot: "Order",
     orderChanges: "Order changes",
+    recentChanges: (count: number) => `${count} recent changes`,
     noItemChanges: "No item changes yet",
     persons: "PERSONS",
     newBtn: "New",
@@ -300,6 +301,7 @@ const posTranslations = {
     totalOpen: "TOTAL I HAPUR",
     orderDot: "Porosi",
     orderChanges: "Ndryshimet e porosisë",
+    recentChanges: (count: number) => `${count} ndryshime të fundit`,
     noItemChanges: "Nuk ka ndryshime të artikujve",
     persons: "PERSONAT",
     newBtn: "Krijo",
@@ -388,6 +390,7 @@ const posTranslations = {
     totalOpen: "ВКУПНО ОТВОРЕНО",
     orderDot: "Нарачка",
     orderChanges: "Промени во нарачката",
+    recentChanges: (count: number) => `${count} неодамнешни промени`,
     noItemChanges: "Сè уште нема промени во артиклите",
     persons: "ЛИЦА",
     newBtn: "Ново",
@@ -2610,6 +2613,7 @@ export default function POS({ slug }: POSProps) {
     ? orderChanges
         .filter((change) => change.orderKey === `${active.kind}:${active.idx}`)
         .sort((a, b) => b.changedAt - a.changedAt)
+        .slice(0, 5)
     : [];
 
   const allTotal =
@@ -3490,6 +3494,47 @@ export default function POS({ slug }: POSProps) {
                   </span>
                 </div>
                 <div className="flex-1 overflow-y-auto p-4 lg:p-5">
+                  {active && (
+                    <section
+                      aria-label="Recent order changes"
+                      className={`mb-4 rounded-xl border ${t.border} ${t.surface} p-3`}
+                    >
+                      <div className="flex items-center justify-between mb-2">
+                        <h3 className={`text-sm font-semibold ${t.textSoft}`}>
+                          {tr.recentChanges(activeOrderChanges.length)}
+                        </h3>
+                      </div>
+                      {activeOrderChanges.length === 0 ? (
+                        <p className={`text-xs ${t.textMuted}`}>
+                          {tr.noItemChanges}
+                        </p>
+                      ) : (
+                        <ol className="flex flex-col gap-2">
+                          {activeOrderChanges.map((change, index) => (
+                            <li
+                              key={`${change.changedAt}-${index}`}
+                              className="flex items-center justify-between gap-3"
+                            >
+                              <span
+                                className={`min-w-0 truncate text-sm font-medium ${change.action === "added" ? "text-emerald-400" : "text-red-400"}`}
+                              >
+                                {change.action === "added" ? "+" : "−"} {change.quantity} × {change.itemName}
+                              </span>
+                              <time
+                                className={`shrink-0 text-xs ${t.textDim}`}
+                                dateTime={new Date(change.changedAt).toISOString()}
+                              >
+                                {new Date(change.changedAt).toLocaleTimeString([], {
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                })}
+                              </time>
+                            </li>
+                          ))}
+                        </ol>
+                      )}
+                    </section>
+                  )}
                   {currentOrder.items.length === 0 ? (
                     <div className="flex flex-col items-center justify-center h-full text-center gap-2 py-12">
                       <ShoppingBag className={`h-8 w-8 ${t.textFaint}`} />
@@ -3706,50 +3751,6 @@ export default function POS({ slug }: POSProps) {
                     })()
                   )}
                 </div>
-                {active && (
-                  <section
-                    aria-label="Order changes"
-                    className={`mt-4 rounded-xl border ${t.border} ${t.surface} p-3`}
-                  >
-                    <div className="flex items-center justify-between mb-2">
-                      <h3 className={`text-sm font-semibold ${t.textSoft}`}>
-                        {tr.orderChanges}
-                      </h3>
-                      <span className={`text-xs ${t.textDim}`}>
-                        {activeOrderChanges.length}
-                      </span>
-                    </div>
-                    {activeOrderChanges.length === 0 ? (
-                      <p className={`text-xs ${t.textMuted}`}>
-                        {tr.noItemChanges}
-                      </p>
-                    ) : (
-                      <ol className="flex max-h-52 flex-col gap-2 overflow-y-auto">
-                        {activeOrderChanges.map((change, index) => (
-                          <li
-                            key={`${change.changedAt}-${index}`}
-                            className="flex items-center justify-between gap-3"
-                          >
-                            <span
-                              className={`min-w-0 truncate text-sm font-medium ${change.action === "added" ? "text-emerald-400" : "text-red-400"}`}
-                            >
-                              {change.action === "added" ? "+" : "−"} {change.quantity} × {change.itemName}
-                            </span>
-                            <time
-                              className={`shrink-0 text-xs ${t.textDim}`}
-                              dateTime={new Date(change.changedAt).toISOString()}
-                            >
-                              {new Date(change.changedAt).toLocaleTimeString([], {
-                                hour: "2-digit",
-                                minute: "2-digit",
-                              })}
-                            </time>
-                          </li>
-                        ))}
-                      </ol>
-                    )}
-                  </section>
-                )}
                 {(currentOrder as TableOrder).customerNote && (
                   <div
                     className={`flex-shrink-0 mx-4 mb-3 flex items-start gap-2 bg-amber-500/10 border border-amber-500/30 rounded-xl px-3 py-2`}
